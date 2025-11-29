@@ -129,6 +129,7 @@ enum
   PROP_AUD,
   PROP_CABAC,
   PROP_REPEAT_SEQUENCE_HEADER,
+  PROP_MAX_NUM_REF_FRAMES,
 };
 
 #define DEFAULT_PRESET            GST_NV_ENCODER_PRESET_DEFAULT
@@ -154,6 +155,7 @@ enum
 #define DEFAULT_CONST_QUALITY     0
 #define DEFAULT_AUD               TRUE
 #define DEFAULT_REPEAT_SEQUENCE_HEADER FALSE
+#define DEFAULT_MAX_NUM_REF_FRAMES 0
 
 typedef struct _GstNvH264Encoder
 {
@@ -213,6 +215,7 @@ typedef struct _GstNvH264Encoder
   gboolean aud;
   gboolean cabac;
   gboolean repeat_sequence_header;
+  guint max_num_ref_frames;
 } GstNvH264Encoder;
 
 typedef struct _GstNvH264EncoderClass
@@ -604,6 +607,34 @@ gst_nv_h264_encoder_class_init (GstNvH264EncoderClass * klass, gpointer data)
           "Insert sequence headers (SPS/PPS) per IDR",
           DEFAULT_REPEAT_SEQUENCE_HEADER, param_flags));
 
+  /**
+   * GstNvCudaH264Enc:max-num-ref-frames:
+   *
+   * Maximum number of reference frames in the DPB (Decoded Picture Buffer).
+   * Setting this to 0 will let the NVENC driver use the default DPB size.
+   * Setting this to 1 can be useful for low-latency streaming scenarios
+   * where the client may not support multiple reference frames.
+   *
+   * Since: 1.26
+   */
+
+  /**
+   * GstNvD3D11H264Enc:max-num-ref-frames:
+   *
+   * Since: 1.26
+   */
+
+  /**
+   * GstNvAutoGpuH264Enc:max-num-ref-frames:
+   *
+   * Since: 1.26
+   */
+  g_object_class_install_property (object_class, PROP_MAX_NUM_REF_FRAMES,
+      g_param_spec_uint ("max-num-ref-frames", "Max Num Ref Frames",
+          "Maximum number of reference frames (DPB size), "
+          "0 = automatic (NVENC driver default)",
+          0, 16, DEFAULT_MAX_NUM_REF_FRAMES, param_flags));
+
   GstPadTemplate *pad_templ = gst_pad_template_new ("sink",
       GST_PAD_SINK, GST_PAD_ALWAYS, cdata->sink_caps);
   GstCaps *doc_caps = nullptr;
@@ -725,6 +756,7 @@ gst_nv_h264_encoder_init (GstNvH264Encoder * self)
   if (klass->device_caps.cabac)
     self->cabac = TRUE;
   self->repeat_sequence_header = DEFAULT_REPEAT_SEQUENCE_HEADER;
+  self->max_num_ref_frames = DEFAULT_MAX_NUM_REF_FRAMES;
 
   self->parser = gst_h264_nal_parser_new ();
   self->sei_array = g_array_new (FALSE, FALSE, sizeof (GstH264SEIMessage));
@@ -1014,6 +1046,9 @@ gst_nv_h264_encoder_set_property (GObject * object, guint prop_id,
       update_boolean (self,
           &self->repeat_sequence_header, value, UPDATE_INIT_PARAM);
       break;
+    case PROP_MAX_NUM_REF_FRAMES:
+      update_uint (self, &self->max_num_ref_frames, value, UPDATE_INIT_PARAM);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -1139,6 +1174,9 @@ gst_nv_h264_encoder_get_property (GObject * object, guint prop_id,
       break;
     case PROP_REPEAT_SEQUENCE_HEADER:
       g_value_set_boolean (value, self->repeat_sequence_header);
+      break;
+    case PROP_MAX_NUM_REF_FRAMES:
+      g_value_set_uint (value, self->max_num_ref_frames);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1632,6 +1670,8 @@ gst_nv_h264_encoder_set_format (GstNvEncoder * encoder,
   } else {
     h264_config->entropyCodingMode = NV_ENC_H264_ENTROPY_CODING_MODE_AUTOSELECT;
   }
+
+  h264_config->maxNumRefFrames = self->max_num_ref_frames;
 
   GstVideoColorimetry cinfo;
   switch (GST_VIDEO_INFO_FORMAT (info)) {
